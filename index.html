@@ -19,11 +19,21 @@ input{flex:1;min-width:0;padding:12px;border-radius:24px;border:1px solid #47a;b
 #log p{white-space:pre-wrap}
 button{padding:0 10px;border-radius:24px;border:1px solid #6cf;background:#101838;color:#cff}
 button.on{background:#6cf;color:#001}
+.hud{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%;padding:8px 12px 0}
+.p{border:1px solid #29d8ff66;border-radius:4px 14px;background:#0a2a4440;box-shadow:inset 0 0 14px #29d8ff22;padding:6px 8px;font:12px system-ui;color:#8fdcff;text-align:left;min-width:0}
+.p b{display:block;font-size:19px;font-weight:300;color:#e8fbff;white-space:nowrap}
+#wx{border-radius:4px 14px}
+#tasks{margin:8px 12px 0;width:calc(100% - 24px);max-height:13vh;overflow-y:auto}
+#tasks button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:0;padding:3px 0;color:#e8fbff}
+h1{margin-top:8px;font-size:22px}
+#log{height:18vh}
 </style>
 </head>
 <body>
 <h1>NOVA</h1>
 <div id="status">Tap the orb and speak</div>
+<div class="hud"><div class="p"><b id="clock">--:--</b><span id="day"></span></div><button type="button" class="p" id="wx"><b id="temp">--°</b><span id="sky">Tap for weather</span></button><div class="p"><b id="bat">--%</b><span id="chg">Battery</span></div></div>
+<div class="p" id="tasks"></div>
 <canvas id="c" aria-label="Tap to speak"></canvas>
 <div id="log" aria-live="polite"></div>
 <form id="f"><input id="t" placeholder="Or type a command"><button>Send</button><button type="button" id="hf">Hands-free</button><button type="button" id="key">Key</button></form>
@@ -31,11 +41,13 @@ button.on{background:#6cf;color:#001}
 const $=id=>document.getElementById(id),c=$('c'),g=c.getContext('2d');
 let mode='idle',energy=0;
 const pts=Array.from({length:520},(_,i)=>{const y=1-2*(i+.5)/520,r=Math.sqrt(1-y*y),a=i*2.39996;return[Math.cos(a)*r,y,Math.sin(a)*r]});
+let last=0;
 function draw(ms){
+ if(ms-last<30){requestAnimationFrame(draw);return}last=ms;
  const t=ms/1000,w=c.clientWidth,h=c.clientHeight,d=devicePixelRatio||1;
  if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=Math.round(w*d);c.height=Math.round(h*d)}
  g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);
- energy+=(({thinking:.5,idle:.15,listening:.7,speaking:1})[mode]-energy)*.06;
+ energy+=2*(({thinking:.5,idle:.15,listening:.7,speaking:1})[mode]-energy)*.06;
  const x=w/2,y=h/2,R=Math.min(w,h)*.3,hue=mode==='listening'?285:mode==='speaking'?165:205;
  g.globalCompositeOperation='lighter';
  const gl=g.createRadialGradient(x,y,0,x,y,R*1.5);
@@ -107,7 +119,7 @@ async function ask(q){
  busy=true;mode='thinking';if(rec)rec.abort();$('status').textContent='Thinking...';
  try{
   const d=await generate({
-   systemInstruction:{parts:[{text:'You are Nova, a calm, witty, polite voice assistant. Be honest when unsure. Keep replies short unless asked for depth. Use plain text without markdown. Use code execution for calculations. You cannot control the phone from this chat. Current local time: '+new Date().toString()+'. Facts the user asked you to remember: '+(facts.join('; ')||'none')}]},
+   systemInstruction:{parts:[{text:'You are Nova, a calm, witty, polite voice assistant. Be honest when unsure. Keep replies short unless asked for depth. Use plain text without markdown. Use code execution for calculations. You cannot control the phone from this chat. Current local time: '+new Date().toString()+'. The user\'s task list: '+(tasks.join('; ')||'none')+'. Local weather: '+(weather||'not loaded')+'. Facts the user asked you to remember: '+(facts.join('; ')||'none')}]},
    contents:[...chat,{role:'user',parts:[{text:q}]}],
    tools:[{code_execution:{}}]});
   const out=(d.candidates?.[0]?.content?.parts||[]).filter(p=>p.text&&!p.thought).map(p=>p.text).join('').trim();
@@ -120,6 +132,10 @@ function handle(q){
  log(q,'you');lastQ=q;const s=q.toLowerCase().trim();let m;
  const sum=s.replace(/^(what is|what's|calculate)\s+/,'').replace(/\?$/,'').replace(/×|\btimes\b| x /g,'*').replace(/÷|divided by/g,'/').replace(/plus/g,'+').replace(/minus/g,'-');
  if(/^[\d.\s()]+([+\-*\/][\d.\s()]+)+$/.test(sum)){try{const n=Function('return '+sum)();if(Number.isFinite(n)){say('The answer is '+(+n.toFixed(8)));return}}catch{}}
+ if(m=s.match(/^add (?:a )?task (?:to )?(.+)/)){tasks.push(m[1]);save('nova_tasks',tasks);showTasks();say('Task added: '+m[1]);return}
+ if(/^(show|read|list|what are) (me )?(my )?tasks\??$/.test(s)){say(tasks.length?'Your tasks are: '+tasks.join(', '):'You have no tasks.');return}
+ if(/^(clear|delete) (all )?(my )?tasks$/.test(s)){if(confirm('Delete all tasks?')){tasks=[];save('nova_tasks',tasks);showTasks();say('Tasks cleared.')}return}
+ if(/^(what('s| is) the weather( like)?( today)?|weather)\??$/.test(s)){getWeather(true);return}
  if(m=s.match(/^remember (?:that )?(.+)/)){facts.push(m[1]);save('nova_facts',facts);say('I will remember that.');return}
  if(/^forget everything/.test(s)){if(confirm('Erase Nova memory?')){lastQ='';facts=[];chat=[];save('nova_facts',facts);save('nova_chat',chat);say('Memory erased.')}return}
  if(key&&!/^(what('s| is) the time( in [a-z ]+)?|what time is it( in [a-z ]+)?|open \w+|call [\d +]+|(set a )?timer .*|.*battery( level)?)\??$/.test(s)){ask(q);return}
@@ -155,12 +171,35 @@ function listen(){
   if(handsFree){const m=q.match(/\bnova\b[, ]*(.*)/i);if(!m)return;q=m[1]||'hello'}
   handle(q)};
  rec.onerror=e=>{if(['not-allowed','service-not-allowed','audio-capture','network'].includes(e.error)){handsFree=false;$('hf').classList.remove('on');log('Microphone problem: '+e.error+'. Check permission and internet.','nova')}};
- rec.onend=()=>{if(!busy){idle();if(handsFree)setTimeout(()=>{if(handsFree&&!busy)listen()},400)}};
+ rec.onend=()=>{if(!busy&&!document.hidden){idle();if(handsFree)setTimeout(()=>{if(handsFree&&!busy)listen()},400)}};
  rec.start();
 }
 c.onclick=()=>{if(window.speechSynthesis)speechSynthesis.cancel();busy=false;listen()};
 $('hf').onclick=()=>{handsFree=!handsFree;$('hf').classList.toggle('on',handsFree);if(handsFree)listen();else{if(rec)rec.abort();idle()}};
 $('key').onclick=()=>{const k=prompt('Paste your Gemini API key (leave empty to remove it)');if(k===null)return;key=k.trim();model='';models=[];save('nova_key',key);log(key?'AI brain connected. Ask me anything.':'Key removed.','nova')};
+let tasks=load('nova_tasks',[]),weather='';
+function showTasks(){
+ const box=$('tasks');box.textContent=tasks.length?'TASKS (tap to mark done)':'TASKS: say "add task buy data"';
+ tasks.forEach((t,i)=>{const b=document.createElement('button');b.type='button';b.textContent='◇ '+t;b.onclick=()=>{tasks.splice(i,1);save('nova_tasks',tasks);showTasks()};box.append(b)});
+}
+function tick(){const d=new Date();$('clock').textContent=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});$('day').textContent=d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})}
+function getWeather(speak){
+ const fail=()=>{$('sky').textContent='Tap to retry';if(speak)say('I could not get the weather. Allow location access and check your internet.')};
+ if(!navigator.geolocation)return fail();
+ $('sky').textContent='Loading...';
+ navigator.geolocation.getCurrentPosition(async p=>{try{
+  const d=await(await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.coords.latitude.toFixed(2)}&longitude=${p.coords.longitude.toFixed(2)}&current=temperature_2m,weather_code&daily=precipitation_probability_max&timezone=auto`,{signal:AbortSignal.timeout(15000)})).json();
+  const c=d.current.weather_code,sky=c===0?'Clear':c<4?'Cloudy':c<50?'Hazy or foggy':c<70?'Rainy':c<80?'Snowy':c<95?'Showers':'Thunderstorm',t=Math.round(d.current.temperature_2m),rain=d.daily.precipitation_probability_max[0];
+  $('temp').textContent=t+'°C';$('sky').textContent=sky;
+  weather=`${t} degrees Celsius, ${sky}, ${rain} percent chance of rain today`;
+  if(speak)say('It is '+weather);
+ }catch{fail()}},fail,{timeout:15000,maximumAge:600000});
+}
+$('wx').onclick=()=>getWeather(true);
+showTasks();tick();setInterval(tick,5000);
+if(navigator.permissions)navigator.permissions.query({name:'geolocation'}).then(p=>{if(p.state==='granted')getWeather()}).catch(()=>{});
+if(navigator.getBattery)navigator.getBattery().then(b=>{let warned=false;const u=()=>{const n=Math.round(b.level*100);$('bat').textContent=n+'%';$('chg').textContent=b.charging?'Charging':'Battery';if(n<=20&&!b.charging&&!warned){warned=true;log('Low battery: '+n+' percent. Please charge your phone.','nova')}if(n>20)warned=false};b.onlevelchange=b.onchargingchange=u;u()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(rec)rec.abort();if(window.speechSynthesis)speechSynthesis.cancel();busy=false}else{tick();idle();if(handsFree)listen()}});
 $('f').onsubmit=e=>{e.preventDefault();const v=$('t').value.trim();if(v){$('t').value='';handle(v)}};
 </script>
 </body>
