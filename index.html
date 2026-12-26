@@ -78,6 +78,11 @@ function handle(q){
  log(q,'you');const s=q.toLowerCase().trim();let m;
  const sites={youtube:'https://youtube.com',whatsapp:'https://wa.me/',google:'https://google.com',maps:'https://maps.google.com',facebook:'https://facebook.com'};
  if(/\b(hello|hi|hey)\b/.test(s))say('Hello. Nova is online. How can I help?');
+ else if(m=s.match(/\btime\b.*\bin (?:the )?([a-z ]+)/)){
+  const zones={america:[['New York','America/New_York'],['Los Angeles','America/Los_Angeles']],usa:[['New York','America/New_York'],['Los Angeles','America/Los_Angeles']],'new york':[['New York','America/New_York']],london:[['London','Europe/London']],dubai:[['Dubai','Asia/Dubai']],china:[['China','Asia/Shanghai']],india:[['India','Asia/Kolkata']],canada:[['Toronto','America/Toronto'],['Vancouver','America/Vancouver']],nigeria:[['Nigeria','Africa/Lagos']]};
+  const z=zones[m[1].trim()];
+  if(z)say(z.map(([n,tz])=>'In '+n+' it is '+new Date().toLocaleTimeString('en-US',{timeZone:tz,weekday:'long',hour:'numeric',minute:'2-digit'})).join('. '));
+  else say('I do not know the time zone for '+m[1]+' yet. Tap to search.','https://www.google.com/search?q='+encodeURIComponent(q))}
  else if(/\btime\b/.test(s))say('It is '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}));
  else if(/\b(date|today)\b/.test(s))say('Today is '+new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'}));
  else if(s.includes('battery')){
