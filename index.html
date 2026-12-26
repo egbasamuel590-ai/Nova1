@@ -66,8 +66,10 @@ function log(text,who,url){
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let rec,busy=false,handsFree=false;
 const idle=()=>{mode='idle';$('status').textContent=handsFree?'Say "Nova" then your command':'Tap the orb and speak'};
+let lastQ='';
 function say(text,url){
  log(text,'nova',url);
+ if(lastQ){chat=[...chat,{role:'user',parts:[{text:lastQ}]},{role:'model',parts:[{text}]}].slice(-20);save('nova_chat',chat);lastQ=''}
  if(!window.speechSynthesis){busy=false;idle();return}
  speechSynthesis.cancel();busy=true;mode='speaking';$('status').textContent='Speaking...';if(rec)rec.abort();
  const parts=text.replace(/[*#`_]/g,'').match(/[^.!?\n]+[.!?]*/g)||[text];
@@ -101,6 +103,7 @@ async function generate(body){
  throw last;
 }
 async function ask(q){
+ lastQ='';
  busy=true;mode='thinking';if(rec)rec.abort();$('status').textContent='Thinking...';
  try{
   const d=await generate({
@@ -114,11 +117,11 @@ async function ask(q){
  }catch(e){model='';say('I could not reach my AI brain. '+(e.name==='TimeoutError'?'It took too long. Check your internet and try again.':e.message))}
 }
 function handle(q){
- log(q,'you');const s=q.toLowerCase().trim();let m;
+ log(q,'you');lastQ=q;const s=q.toLowerCase().trim();let m;
  const sum=s.replace(/^(what is|what's|calculate)\s+/,'').replace(/\?$/,'').replace(/×|\btimes\b| x /g,'*').replace(/÷|divided by/g,'/').replace(/plus/g,'+').replace(/minus/g,'-');
  if(/^[\d.\s()]+([+\-*\/][\d.\s()]+)+$/.test(sum)){try{const n=Function('return '+sum)();if(Number.isFinite(n)){say('The answer is '+(+n.toFixed(8)));return}}catch{}}
  if(m=s.match(/^remember (?:that )?(.+)/)){facts.push(m[1]);save('nova_facts',facts);say('I will remember that.');return}
- if(/^forget everything/.test(s)){if(confirm('Erase Nova memory?')){facts=[];chat=[];save('nova_facts',facts);save('nova_chat',chat);say('Memory erased.')}return}
+ if(/^forget everything/.test(s)){if(confirm('Erase Nova memory?')){lastQ='';facts=[];chat=[];save('nova_facts',facts);save('nova_chat',chat);say('Memory erased.')}return}
  if(key&&!/^(what('s| is) the time( in [a-z ]+)?|what time is it( in [a-z ]+)?|open \w+|call [\d +]+|(set a )?timer .*|.*battery( level)?)\??$/.test(s)){ask(q);return}
  const sites={youtube:'https://youtube.com',whatsapp:'https://wa.me/',google:'https://google.com',maps:'https://maps.google.com',facebook:'https://facebook.com'};
  if(/\b(hello|hi|hey)\b/.test(s))say('Hello. Nova is online. How can I help?');
