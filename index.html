@@ -119,7 +119,7 @@ async function ask(q){
  busy=true;mode='thinking';if(rec)rec.abort();$('status').textContent='Thinking...';
  try{
   const d=await generate({
-   systemInstruction:{parts:[{text:'You are Nova, a calm, witty, polite voice assistant. Be honest when unsure. Keep replies short unless asked for depth. Use plain text without markdown. Use code execution for calculations. You cannot control the phone from this chat. Current local time: '+new Date().toString()+'. The user\'s task list: '+(tasks.join('; ')||'none')+'. Local weather: '+(weather||'not loaded')+'. Facts the user asked you to remember: '+(facts.join('; ')||'none')}]},
+   systemInstruction:{parts:[{text:'You are Nova, a calm, witty, polite voice assistant. Be honest when unsure. Keep replies short unless asked for depth. Use plain text without markdown. Use code execution for calculations. You cannot control the phone, set reminders or timers, or add tasks from this chat, so never say or imply that you have. Tell the user to say: remind me to do something in 5 minutes. Current local time: '+new Date().toString()+'. The user\'s task list: '+(tasks.join('; ')||'none')+'. Local weather: '+(weather||'not loaded')+'. Facts the user asked you to remember: '+(facts.join('; ')||'none')}]},
    contents:[...chat,{role:'user',parts:[{text:q}]}],
    tools:[{code_execution:{}}]});
   const out=(d.candidates?.[0]?.content?.parts||[]).filter(p=>p.text&&!p.thought).map(p=>p.text).join('').trim();
@@ -132,11 +132,15 @@ function handle(q){
  log(q,'you');lastQ=q;const s=q.toLowerCase().trim();let m;
  const sum=s.replace(/^(what is|what's|calculate)\s+/,'').replace(/\?$/,'').replace(/×|\btimes\b| x /g,'*').replace(/÷|divided by/g,'/').replace(/plus/g,'+').replace(/minus/g,'-');
  if(/^[\d.\s()]+([+\-*\/][\d.\s()]+)+$/.test(sum)){try{const n=Function('return '+sum)();if(Number.isFinite(n)){say('The answer is '+(+n.toFixed(8)));return}}catch{}}
- if(m=s.match(/^(?:remind me to|add (?:a )?task (?:to )?)\s*(.+?) in (?:the next )?(\d+) ?(second|sec|minute|min|hour|hr)s?\b/)){
-  const unit=m[3][0]==='s'?1000:m[3][0]==='m'?60000:3600000;
-  tasks.push(m[1]);save('nova_tasks',tasks);showTasks();
-  reminders.push({text:m[1],at:Date.now()+m[2]*unit});save('nova_reminders',reminders);
-  say(`Reminder set: ${m[1]}, in ${m[2]} ${m[3]}. Keep me open on screen.`);return}
+ if(/\bremind me\b/.test(s)||/^add (a )?task .+ in (the next )?\d+ ?(sec|min|hour|hr)/.test(s)){
+  const words={a:1,an:1,one:1,two:2,three:3,four:4,five:5,ten:10,fifteen:15,twenty:20,thirty:30};
+  const time=s.match(/\b(?:in|after) (?:the next )?(\d+|a|an|one|two|three|four|five|ten|fifteen|twenty|thirty) ?(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b/);
+  const text=time&&s.replace(time[0],' ').replace(/^.*?(remind me|add (a )?task)/,'').replace(/\s+/g,' ').trim().replace(/^(to|that) /,'').replace(/[.?!]+$/,'');
+  if(!text){say('I did not set that reminder. Say: remind me to eat in 10 minutes.');return}
+  const n=words[time[1]]||+time[1],unit=time[2][0]==='s'?1000:time[2][0]==='m'?60000:3600000;
+  tasks.push(text);save('nova_tasks',tasks);showTasks();
+  reminders.push({text,at:Date.now()+n*unit});save('nova_reminders',reminders);
+  say(`Reminder set: ${text}, in ${n} ${time[2]}. Keep me open on screen.`);return}
  if(m=s.match(/^add (?:a )?task (?:to )?(.+)/)){tasks.push(m[1]);save('nova_tasks',tasks);showTasks();say('Task added: '+m[1]);return}
  if(/^(show|read|list|what are) (me )?(my )?tasks\??$/.test(s)){say(tasks.length?'Your tasks are: '+tasks.join(', '):'You have no tasks.');return}
  if(/^(clear|delete) (all )?(my )?tasks$/.test(s)){if(confirm('Delete all tasks?')){tasks=[];save('nova_tasks',tasks);showTasks();say('Tasks cleared.')}return}
