@@ -132,6 +132,11 @@ function handle(q){
  log(q,'you');lastQ=q;const s=q.toLowerCase().trim();let m;
  const sum=s.replace(/^(what is|what's|calculate)\s+/,'').replace(/\?$/,'').replace(/×|\btimes\b| x /g,'*').replace(/÷|divided by/g,'/').replace(/plus/g,'+').replace(/minus/g,'-');
  if(/^[\d.\s()]+([+\-*\/][\d.\s()]+)+$/.test(sum)){try{const n=Function('return '+sum)();if(Number.isFinite(n)){say('The answer is '+(+n.toFixed(8)));return}}catch{}}
+ if(m=s.match(/^(?:remind me to|add (?:a )?task (?:to )?)\s*(.+?) in (?:the next )?(\d+) ?(second|sec|minute|min|hour|hr)s?\b/)){
+  const unit=m[3][0]==='s'?1000:m[3][0]==='m'?60000:3600000;
+  tasks.push(m[1]);save('nova_tasks',tasks);showTasks();
+  reminders.push({text:m[1],at:Date.now()+m[2]*unit});save('nova_reminders',reminders);
+  say(`Reminder set: ${m[1]}, in ${m[2]} ${m[3]}. Keep me open on screen.`);return}
  if(m=s.match(/^add (?:a )?task (?:to )?(.+)/)){tasks.push(m[1]);save('nova_tasks',tasks);showTasks();say('Task added: '+m[1]);return}
  if(/^(show|read|list|what are) (me )?(my )?tasks\??$/.test(s)){say(tasks.length?'Your tasks are: '+tasks.join(', '):'You have no tasks.');return}
  if(/^(clear|delete) (all )?(my )?tasks$/.test(s)){if(confirm('Delete all tasks?')){tasks=[];save('nova_tasks',tasks);showTasks();say('Tasks cleared.')}return}
@@ -177,7 +182,13 @@ function listen(){
 c.onclick=()=>{if(window.speechSynthesis)speechSynthesis.cancel();busy=false;listen()};
 $('hf').onclick=()=>{handsFree=!handsFree;$('hf').classList.toggle('on',handsFree);if(handsFree)listen();else{if(rec)rec.abort();idle()}};
 $('key').onclick=()=>{const k=prompt('Paste your Gemini API key (leave empty to remove it)');if(k===null)return;key=k.trim();model='';models=[];save('nova_key',key);log(key?'AI brain connected. Ask me anything.':'Key removed.','nova')};
-let tasks=load('nova_tasks',[]),weather='';
+let tasks=load('nova_tasks',[]),weather='',reminders=load('nova_reminders',[]);
+function checkReminders(){
+ const due=reminders.filter(r=>r.at<=Date.now());if(!due.length||busy)return;
+ reminders=reminders.filter(r=>!due.includes(r));save('nova_reminders',reminders);
+ if(navigator.vibrate)navigator.vibrate([300,100,300]);
+ say('Reminder: '+due.map(r=>r.text).join(', '));
+}
 function showTasks(){
  const box=$('tasks');box.textContent=tasks.length?'TASKS (tap to mark done)':'TASKS: say "add task buy data"';
  tasks.forEach((t,i)=>{const b=document.createElement('button');b.type='button';b.textContent='◇ '+t;b.onclick=()=>{tasks.splice(i,1);save('nova_tasks',tasks);showTasks()};box.append(b)});
@@ -196,7 +207,7 @@ function getWeather(speak){
  }catch{fail()}},fail,{timeout:15000,maximumAge:600000});
 }
 $('wx').onclick=()=>getWeather(true);
-showTasks();tick();setInterval(tick,5000);
+showTasks();tick();setInterval(tick,5000);setInterval(checkReminders,2000);
 if(navigator.permissions)navigator.permissions.query({name:'geolocation'}).then(p=>{if(p.state==='granted')getWeather()}).catch(()=>{});
 if(navigator.getBattery)navigator.getBattery().then(b=>{let warned=false;const u=()=>{const n=Math.round(b.level*100);$('bat').textContent=n+'%';$('chg').textContent=b.charging?'Charging':'Battery';if(n<=20&&!b.charging&&!warned){warned=true;log('Low battery: '+n+' percent. Please charge your phone.','nova')}if(n>20)warned=false};b.onlevelchange=b.onchargingchange=u;u()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(rec)rec.abort();if(window.speechSynthesis)speechSynthesis.cancel();busy=false}else{tick();idle();if(handsFree)listen()}});
