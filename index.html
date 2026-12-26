@@ -78,7 +78,7 @@ const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{retur
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
 let key=load('nova_key',''),chat=load('nova_chat',[]),facts=load('nova_facts',[]),model='';
 async function api(path,body){
- const r=await fetch('https://generativelanguage.googleapis.com/v1beta/'+path,{method:body?'POST':'GET',headers:{'x-goog-api-key':key,'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
+ const r=await fetch('https://generativelanguage.googleapis.com/v1beta/'+path,{method:body?'POST':'GET',headers:{'x-goog-api-key':key,'Content-Type':'application/json'},body:body&&JSON.stringify(body),signal:AbortSignal.timeout(20000)});
  const d=await r.json();
  if(!r.ok)throw Object.assign(new Error(d.error?.message||r.status),{status:r.status});
  return d;
@@ -87,7 +87,7 @@ async function listModels(){
  const d=await api('models?pageSize=1000');
  const v=n=>parseFloat(n.split('-')[1]);
  const found=d.models.filter(m=>/^models\/gemini-[\d.]+-flash(-lite)?$/.test(m.name)&&m.supportedGenerationMethods.includes('generateContent')).map(m=>m.name).sort((a,b)=>v(b)-v(a));
- return found.length?found.slice(0,5):['models/gemini-flash-latest','models/gemini-flash-lite-latest'];
+ return found.length?[...found.filter(n=>!n.endsWith('lite')).slice(0,2),...found.filter(n=>n.endsWith('lite')).slice(0,2)]:['models/gemini-flash-latest','models/gemini-flash-lite-latest'];
 }
 let models=[];
 async function generate(body){
@@ -95,7 +95,8 @@ async function generate(body){
  let last;
  for(const m of [...new Set([model,...models].filter(Boolean))]){
   try{const d=await api(m+':generateContent',body);model=m;return d}
-  catch(e){last=e;if(![404,429,500,503].includes(e.status))throw e}
+  catch(e){last=e;if(e.name!=='TimeoutError'&&![404,429,500,503].includes(e.status))throw e;
+   $('status').textContent='Trying a backup model...'}
  }
  throw last;
 }
@@ -110,10 +111,12 @@ async function ask(q){
   if(!out)throw new Error('Empty reply, please try again');
   chat=[...chat,{role:'user',parts:[{text:q}]},{role:'model',parts:[{text:out}]}].slice(-20);save('nova_chat',chat);
   say(out);
- }catch(e){model='';say('I could not reach my AI brain. '+e.message)}
+ }catch(e){model='';say('I could not reach my AI brain. '+(e.name==='TimeoutError'?'It took too long. Check your internet and try again.':e.message))}
 }
 function handle(q){
  log(q,'you');const s=q.toLowerCase().trim();let m;
+ const sum=s.replace(/^(what is|what's|calculate)\s+/,'').replace(/\?$/,'').replace(/×|\btimes\b| x /g,'*').replace(/÷|divided by/g,'/').replace(/plus/g,'+').replace(/minus/g,'-');
+ if(/^[\d.\s()]+([+\-*\/][\d.\s()]+)+$/.test(sum)){try{const n=Function('return '+sum)();if(Number.isFinite(n)){say('The answer is '+(+n.toFixed(8)));return}}catch{}}
  if(m=s.match(/^remember (?:that )?(.+)/)){facts.push(m[1]);save('nova_facts',facts);say('I will remember that.');return}
  if(/^forget everything/.test(s)){if(confirm('Erase Nova memory?')){facts=[];chat=[];save('nova_facts',facts);save('nova_chat',chat);say('Memory erased.')}return}
  if(key&&!/^(what('s| is) the time( in [a-z ]+)?|what time is it( in [a-z ]+)?|open \w+|call [\d +]+|(set a )?timer .*|.*battery( level)?)\??$/.test(s)){ask(q);return}
